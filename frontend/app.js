@@ -172,7 +172,7 @@
       if (d.eligibleIds.has(l.LeadID)) s.due += d.dsaRate;
       if (l.CreatedAt > s.last) s.last = l.CreatedAt;
     });
-    d.settings.leadFormBase = d.settings.LEAD_FORM_URL || new URL('./', location.href).href;
+    d.settings.leadFormBase = d.settings.LEAD_FORM_URL || new URL('lead.html', location.href).href;
   }
 
   function setRecord(listName, key, rec) {
@@ -917,9 +917,7 @@
     c.fillStyle = '#000';
     for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) c.fillRect(ox + (k + 4) * cell, oy + (r + 4) * cell, cell, cell);
 
-    const host = (() => { try { return new URL(s.leadFormBase).host; } catch (e) { return ''; } })();
-    if (host && !/github\.io|localhost/.test(host)) { c.fillStyle = '#1663c7'; c.font = font('600', 30); c.fillText(host, W / 2, oy + q + 44); }
-    let y = oy + q + 100;
+    let y = oy + q + 90;
     c.fillStyle = '#5b6675'; c.font = font('600', 32); c.fillText('AUTHORISED PARTNER', W / 2, y);
     y += 74; c.fillStyle = '#1d2733'; fit(x.ShopName, '800', 62, W - 120); c.fillText(x.ShopName, W / 2, y);
     y += 56; c.fillStyle = '#5b6675'; const sub = [x.Area, x.City].filter(Boolean).join(', '); fit(sub, '500', 36, W - 120); c.fillText(sub, W / 2, y);
@@ -931,7 +929,7 @@
 
   function dsaQr(x, body, foot) {
     const url = qrUrl(x);
-    const usingDefault = !S.data.settings.LEAD_FORM_URL || /github\.io/.test(S.data.settings.LEAD_FORM_URL);
+    const usingDefault = !S.data.settings.LEAD_FORM_URL;
     body.innerHTML = `<div class="qr-wrap"><canvas id="poster" aria-label="QR poster"></canvas><div>
       <p style="margin-top:0">Print this poster and put it up at <b>${esc(x.ShopName)}</b>. Every customer who scans it and submits the form is tagged to <b>${esc(x.DSACode)}</b> and employee <b>${esc(empName(x.EmployeeID, x.EmployeeName))}</b>.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
@@ -940,7 +938,7 @@
       <label class="f">Form link in this QR<div style="display:flex;gap:6px"><input class="in mono" value="${esc(url)}" readonly id="qrLink"><button class="btn sm" id="cp">Copy</button></div></label>
       <div style="margin-top:8px;display:flex;gap:12px"><a href="${esc(url)}" target="_blank" rel="noopener" class="small">Open the form ↗</a>
         <a class="small" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Apply for a new broadband connection: ' + url)}">Share on WhatsApp ↗</a></div>
-      ${usingDefault && isAdmin() ? '<div class="note warn mt small">This QR does not use your company address yet. Set <b>Settings → Customer form address</b> to https://connect.satellitenetcom.in/ <b>before</b> printing posters.</div>' : ''}
+      ${usingDefault && isAdmin() ? '<div class="note warn mt small">This QR uses the current site address. Once your GitHub Pages URL is final, set it under Settings → LEAD_FORM_URL <b>before</b> printing posters.</div>' : ''}
       ${isAdmin() ? `<div class="section-t" style="margin-top:22px">Lost or misused poster?</div><button class="btn danger sm" id="regen">Regenerate QR</button><div class="muted small" style="margin-top:6px">Creates a new code. The old poster stops working.</div>` : ''}
     </div></div>`;
     const cv = $('#poster', body); drawPoster(cv, x);
@@ -1226,7 +1224,7 @@
       ['DSA_RATE', 'DSA incentive per subscriber (₹)', 'Applies to leads emailed from now on. Leads already sent keep their old amount.'],
       ['EMP_RATE', 'Employee incentive per subscriber (₹)', ''],
       ['HELPLINE', 'Customer helpline', 'Printed on QR posters and shown on the form.'],
-      ['LEAD_FORM_URL', 'Customer form address (inside QR codes)', 'What customers see when they scan, e.g. https://connect.satellitenetcom.in/ – set this before printing posters.'],
+      ['LEAD_FORM_URL', 'Lead form URL (for QR codes)', 'Full link to lead.html on GitHub Pages, e.g. https://yourname.github.io/dsa/lead.html. Set this before printing posters.'],
       ['PLANS', 'Plan names', 'Comma-separated, e.g. 40 Mbps - 499, 100 Mbps - 799. Back office picks from these.'],
       ['PAYMENT_MODES', 'Payment modes', 'Comma-separated.'],
     ];

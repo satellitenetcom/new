@@ -58,7 +58,7 @@ const DEFAULT_SETTINGS = [
   ['DSA_RATE', '400', 'Incentive per activated subscriber for the DSA (Rs)'],
   ['EMP_RATE', '100', 'Incentive per activated subscriber for the mapped employee (Rs)'],
   ['HELPLINE', '', 'Customer helpline number printed on QR posters / lead form'],
-  ['LEAD_FORM_URL', 'https://connect.satellitenetcom.in/', 'Customer form address put inside the QR codes'],
+  ['LEAD_FORM_URL', '', 'Full URL of lead.html on GitHub Pages, used inside the QR codes'],
   ['PLANS', '', 'Comma-separated plan names for the dropdown (optional)'],
   ['PAYMENT_MODES', 'Cash,UPI,Cheque,Card,Bank Transfer,Online', 'Comma-separated payment modes'],
 ];
