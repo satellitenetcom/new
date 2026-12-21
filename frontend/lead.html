@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Apply for a new broadband connection</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<link rel="stylesheet" href="app.css">
+<style>
+  body{background:#eef2f7}
+  .wrap{max-width:520px;margin:0 auto;min-height:100vh;background:#fff;box-shadow:0 0 40px rgba(16,32,56,.08)}
+  .hero{background:var(--navy);color:#fff;padding:26px 22px 22px;background:radial-gradient(600px 300px at 0 0,#1d4f86 0,transparent 70%),var(--navy)}
+  .hero h1{margin:0;font-size:22px}
+  .hero p{margin:6px 0 0;color:#b9cde6}
+  .partner{margin-top:14px;display:inline-flex;gap:8px;align-items:center;background:rgba(255,255,255,.1);border-radius:99px;padding:6px 12px;font-size:13px}
+  .body{padding:20px 22px 30px}
+  .in{font-size:16px;padding:12px}
+  .seg{display:flex;gap:8px}
+  .seg label{flex:1;border:1px solid #cfd7e2;border-radius:8px;padding:11px;text-align:center;cursor:pointer;font-weight:600;color:var(--ink);font-size:14px}
+  .seg input{position:absolute;opacity:0;pointer-events:none}
+  .seg input:checked+span{color:var(--blue)}
+  .seg label:has(input:checked){border-color:var(--blue);background:var(--blue-soft)}
+  .done{text-align:center;padding:40px 24px}
+  .done .tick{width:72px;height:72px;border-radius:50%;background:var(--green-soft);color:var(--green);display:grid;place-items:center;font-size:38px;margin:0 auto 16px}
+  .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+  .foot{color:var(--faint);font-size:12px;text-align:center;padding:0 22px 24px}
+  .err{background:var(--red-soft);color:var(--red);padding:10px 12px;border-radius:8px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1 id="company">New broadband connection</h1>
+    <p>Fill in your details and our team will call you to set up your connection.</p>
+    <div class="partner hidden" id="partner">🏪 Referred by <b id="shop"></b></div>
+  </div>
+  <div class="body" id="main"><div class="loading"><span class="spinner"></span> Loading…</div></div>
+  <div class="foot" id="foot"></div>
+</div>
+<div id="toasts"></div>
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+  const CFG = window.APP_CONFIG || {};
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ref = new URLSearchParams(location.search).get('r') || '';
+  let info = { company: CFG.COMPANY_NAME || 'us', helpline: '', active: true };
+  let infoReady = null;
+
+  async function api(action, payload) {
+    const res = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, payload }) });
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.error || 'Something went wrong. Please try again.');
+    return j.data;
+  }
+
+  function fail(msg) {
+    $('#main').innerHTML = `<div class="done"><div class="tick" style="background:var(--red-soft);color:var(--red)">!</div><h2 style="margin:0 0 8px">Sorry</h2><p class="muted">${esc(msg)}</p></div>`;
+  }
+
+  function form() {
+    $('#main').innerHTML = `<form id="f" class="grid" novalidate>
+      <label class="f req"><span>Full name</span><input class="in" name="CustomerName" autocomplete="name" required></label>
+      <label class="f req"><span>Mobile number</span><input class="in" name="Mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="10" placeholder="10-digit mobile" required></label>
+      <label class="f"><span>Alternate mobile (optional)</span><input class="in" name="AltMobile" type="tel" inputmode="numeric" maxlength="10"></label>
+      <label class="f"><span>Email (optional)</span><input class="in" name="Email" type="email" autocomplete="email"></label>
+      <div class="f"><span style="font-size:12px;font-weight:600;color:var(--muted)">Connection for</span>
+        <div class="seg"><label><input type="radio" name="ConnectionType" value="Home" checked><span>🏠 Home</span></label><label><input type="radio" name="ConnectionType" value="Business"><span>🏢 Business</span></label></div></div>
+      <label class="f req"><span>Full address (house no., street, landmark)</span><textarea class="in" name="Address" autocomplete="street-address" required></textarea></label>
+      <div class="grid g2" style="grid-template-columns:1fr 1fr">
+        <label class="f"><span>Area / locality</span><input class="in" name="Area"></label>
+        <label class="f req"><span>Pincode</span><input class="in" name="Pincode" inputmode="numeric" autocomplete="postal-code" maxlength="6" required></label></div>
+      <label class="f"><span>City</span><input class="in" name="City" autocomplete="address-level2"></label>
+      <label class="f"><span>Best time to call</span><select class="in" name="PreferredTime"><option value="">Any time</option><option>Morning (9–12)</option><option>Afternoon (12–4)</option><option>Evening (4–8)</option></select></label>
+      <label class="f"><span>Anything else? (optional)</span><textarea class="in" name="CustomerNote" maxlength="500" placeholder="e.g. need Wi-Fi in 2 floors"></textarea></label>
+      <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--muted)"><input type="checkbox" name="consent" style="margin-top:3px;width:18px;height:18px"> I agree to be contacted by <span class="co">${esc(info.company)}</span> by call, SMS or WhatsApp about my connection.</label>
+      <div id="err" class="err hidden" role="alert"></div>
+      <button class="btn primary block" type="submit" style="padding:14px;font-size:16px">Submit request</button>
+    </form>`;
+    const f = $('#f');
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const v = {}; new FormData(f).forEach((val, k) => { v[k] = String(val).trim(); });
+      const err = (m) => { const el = $('#err'); el.textContent = m; el.classList.remove('hidden'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+      v.Mobile = v.Mobile.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+      if (v.CustomerName.length < 2) return err('Please enter your name.');
+      if (!/^[6-9]\d{9}$/.test(v.Mobile)) return err('Please enter a valid 10-digit mobile number.');
+      if (v.AltMobile && !/^[6-9]\d{9}$/.test(v.AltMobile.replace(/\D/g, ''))) return err('Alternate mobile number is not valid.');
+      if (!v.Address) return err('Please enter your address.');
+      if (!/^\d{6}$/.test(v.Pincode)) return err('Please enter your 6-digit pincode.');
+      if (!f.consent.checked) return err('Please tick the box to agree to be contacted.');
+      delete v.consent;
+      v.ref = ref;
+      const btn = f.querySelector('button[type=submit]');
+      btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Submitting…';
+      try {
+        const r = await api('submitLead', v);
+        $('#main').innerHTML = `<div class="done"><div class="tick">✓</div>
+          <h2 style="margin:0 0 8px">Thank you!</h2>
+          <p class="muted">${r.repeat ? 'We see you already have a request with us. This has been registered as an <b>additional request</b>, and our team will call you to confirm.' : 'Your request has been received. Our team will call you shortly.'}</p>
+          <p style="margin-top:18px">Reference no.<br><b class="mono" style="font-size:18px">${esc(r.leadId)}</b></p>
+          ${info.helpline ? `<p class="muted small">Questions? Call <a href="tel:${esc(info.helpline)}">${esc(info.helpline)}</a></p>` : ''}</div>`;
+        window.scrollTo(0, 0);
+      } catch (ex) {
+        btn.disabled = false; btn.textContent = 'Submit request';
+        err(ex.message);
+      }
+    };
+  }
+
+  // The form shows instantly; the shop name fills in when the server answers.
+  function start() {
+    if (!ref) return fail('This link is incomplete. Please scan the QR code at the shop again.');
+    if (CFG.COMPANY_NAME) $('#company').textContent = CFG.COMPANY_NAME;
+    form();
+    api('getDsaPublic', { ref }).then((d) => {
+      info = d;
+      document.title = info.company + ' – New connection';
+      $('#company').textContent = info.company;
+      document.querySelectorAll('.co').forEach((el) => { el.textContent = info.company; });
+      $('#shop').textContent = info.shopName;
+      $('#partner').classList.remove('hidden');
+      $('#foot').innerHTML = info.helpline ? `Helpline: <a href="tel:${esc(info.helpline)}">${esc(info.helpline)}</a>` : '';
+      if (!info.active) fail('This QR code is no longer active.' + (info.helpline ? ' Please call ' + info.helpline + '.' : ''));
+    }).catch((e) => fail(e.message));
+  }
+  start();
+})();
+</script>
+</body>
+</html>
