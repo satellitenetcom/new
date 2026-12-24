@@ -36,16 +36,16 @@
     async clear() { try { const db = await this.open(); db.transaction('kv', 'readwrite').objectStore('kv').clear(); } catch (e) { /* ignore */ } },
   };
   const bootKey = () => 'boot:' + S.uid;
-  const sigOf = (d) => JSON.stringify([d.leads, d.dsas, d.users, d.batches, d.settings, d.me]);
+  const sigOf = (d) => JSON.stringify([d.leads, d.dsas, d.users, d.batches, d.settings, d.me, d.nc, d.lists]);
   let saveTimer = null;
   function saveLocal() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { if (S.data && S.uid) DB.set(bootKey(), stripDerived(S.data)); }, 400); }
   function stripDerived(d) {
-    return { me: d.me, settings: Object.assign({}, d.settings, { leadFormBase: undefined }), lists: d.lists, users: d.users, dsas: d.dsas, leads: d.leads, batches: d.batches, serverTime: d.serverTime };
+    return { me: d.me, settings: Object.assign({}, d.settings, { leadFormBase: undefined }), lists: d.lists, users: d.users, dsas: d.dsas, leads: d.leads, batches: d.batches, nc: d.nc, serverTime: d.serverTime };
   }
 
   /* ------------------------------------------------------------------ utils */
   const $ = (s, r = document) => r.querySelector(s);
-  const APP_VERSION = '2026.12.21';
+  const APP_VERSION = '2026.12.24';
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
@@ -113,6 +113,7 @@
   function formData(root) {
     const o = {};
     $$('[name]', root).forEach((el) => {
+      if (el.disabled) return;   // read-only fields are never sent
       if (el.type === 'checkbox') o[el.name] = el.checked;
       else o[el.name] = el.value.trim();
     });
@@ -601,7 +602,7 @@
     box.innerHTML = `<div class="muted small" style="margin-bottom:6px">${rows.length} lead(s)</div><div class="tbl-wrap"><table class="t"><thead><tr>
       <th>Lead</th><th>Customer</th><th>Area</th><th>DSA</th>${showEmp ? '<th>Employee</th>' : ''}<th>Status</th><th>User ID</th><th>Plan</th><th class="num">Amount</th><th class="num">Paid</th><th class="num">Pending</th><th>Incentive</th></tr></thead>
       <tbody>${rows.length ? rows.slice(0, 500).map((l) => `<tr class="click" data-lead="${esc(l.LeadID)}">
-        <td class="nowrap"><b class="mono">${esc(l.LeadID)}</b><div class="muted small">${fmtDate(l.CreatedAt)}${l.Source === 'Manual' ? ' · manual' : ''}</div></td>
+        <td class="nowrap"><b class="mono">${esc(l.LeadID)}</b><div class="muted small">${fmtDate(l.CreatedAt)}${l.Source === 'Manual' ? ' · manual' : l.Source === 'New Connections' ? ' · from sheet' : ''}${l.NCLeadID ? ' <span title="Linked to New Connections">🔗</span>' : ''}</div></td>
         <td><b>${esc(l.CustomerName)}</b><div class="muted small">${esc(l.Mobile)}${repeatBadge(l)}</div></td>
         <td>${esc(l.Area)}<div class="muted small">${esc(l.Pincode)}</div></td>
         <td>${esc(l.DSAShop)}<div class="muted small">${esc(l.DSACode)}</div></td>
@@ -638,7 +639,7 @@
       const clash = d.leads.find((x) => x.LeadID !== l.LeadID && normUid(x.CustomerUserID) === n.CustomerUserID);
       if (clash) return `User ID ${n.CustomerUserID} is already on lead ${clash.LeadID} (${clash.CustomerName}). Each connection needs its own User ID.`;
     }
-    if (n.Status === 'Connection Done') {
+    if (n.Status === 'Connection Done' && !l.NCLeadID) {
       const miss = [['CustomerUserID', 'User ID'], ['PlanName', 'Plan name'], ['PlanAmount', 'Plan amount'], ['TotalPaid', 'Total paid'], ['PaymentMode', 'Payment mode'], ['PendingPayment', 'Pending payment']].filter(([k]) => isBlank(n[k])).map((x) => x[1]);
       if (miss.length) return 'For Connection Done, fill in: ' + miss.join(', ');
       if (!(Number(n.PlanAmount) > 0)) return 'Plan amount is required for Connection Done.';
@@ -667,7 +668,12 @@
     const dis = !canEdit || locked ? ' disabled' : '';
     const plans = String(d.settings.PLANS || '').split(',').map((s) => s.trim()).filter(Boolean);
     const modes = String(d.settings.PAYMENT_MODES || '').split(',').map((s) => s.trim()).filter(Boolean);
-    const inp = (name, label, type, extra) => `<label class="f${extra && extra.req ? ' req' : ''}"><span>${label}</span><input class="in" name="${name}" type="${type || 'text'}" value="${esc(l[name])}"${dis}${extra && extra.attrs ? ' ' + extra.attrs : ''}></label>`;
+    const nc = !!l.NCLeadID;
+    // Linked leads: these fields come from the New Connections sheet (the master copy), so they are shown read-only here.
+    const NC_FIELDS = ['CustomerName', 'Mobile', 'Email', 'Address', 'Area', 'Status', 'CustomerUserID', 'PlanName', 'PlanAmount', 'TotalPaid', 'PaymentMode', 'PendingPayment', 'ConnectionDate'];
+    const disf = (name) => (nc && NC_FIELDS.includes(name) ? ' disabled' : dis);
+    const inp = (name, label, type, extra) => `<label class="f${extra && extra.req ? ' req' : ''}"><span>${label}</span><input class="in" name="${name}" type="${type || 'text'}" value="${esc(l[name])}"${disf(name)}${extra && extra.attrs ? ' ' + extra.attrs : ''}></label>`;
+    const ncNote = nc ? `<div class="note mt" style="margin-bottom:6px">🔗 <b>Linked to the New Connections sheet.</b> Status, User ID, plan, amounts, payment and customer details come from there and update here automatically (within about 5 minutes). Change them in the sheet. You can still edit remarks and the other fields here.</div>` : '';
     const incNote = l.IncentiveStatus === 'Sent'
       ? `<div class="note ok">Incentive sent in <b>${esc(l.IncentiveBatchID)}</b> on ${fmtDate(l.IncentiveSentAt, true)} · DSA ${inr(l.DSAIncentive)} · Employee ${inr(l.EmpIncentive)}.${isAdmin() ? ' You are an Admin, so you can still edit this lead, but it will not be emailed again.' : ' This lead is locked.'}</div>`
       : d.eligibleIds.has(l.LeadID) ? `<div class="note warn">Eligible. This lead goes in the incentive email on <b>${nextMonday10().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short' })}, 10 AM</b> (DSA ${inr(leadRates(l).dsa)} + Employee ${inr(leadRates(l).emp)}).</div>`
@@ -684,7 +690,7 @@
       <div class="grid g2">
         ${inp('CustomerName', 'Name', 'text', { req: 1 })}${inp('Mobile', 'Mobile', 'tel', { req: 1, attrs: 'inputmode="numeric" maxlength="10"' })}
         ${inp('AltMobile', 'Alternate mobile', 'tel')}${inp('Email', 'Email', 'email')}
-        <label class="f span2"><span>Address</span><textarea class="in" name="Address"${dis}>${esc(l.Address)}</textarea></label>
+        <label class="f span2"><span>Address</span><textarea class="in" name="Address"${disf('Address')}>${esc(l.Address)}</textarea></label>
         ${inp('Area', 'Area / locality')}${inp('City', 'City')}${inp('Pincode', 'Pincode', 'text', { attrs: 'inputmode="numeric" maxlength="6"' })}
         <label class="f"><span>Connection type</span><select class="in" name="ConnectionType"${dis}>${['', 'Home', 'Business'].map((v) => opt(v, l.ConnectionType, v || '—')).join('')}</select></label>
       </div>
@@ -694,17 +700,19 @@
         ? `<select class="in" name="DSACode">${d.dsas.map((x) => opt(x.DSACode, l.DSACode, `${x.ShopName} (${x.DSACode}) – ${empName(x.EmployeeID, x.EmployeeName)}`)).join('')}</select>`
         : `${esc(l.DSAShop)} · ${esc(l.DSAName)} <span class="muted">(${esc(l.DSACode)})</span>`}</dd>
         <dt>Employee</dt><dd>${esc(empName(l.EmployeeID, l.EmployeeName))} <span class="muted">(${esc(l.EmployeeID)})</span></dd>
-        <dt>Received</dt><dd>${fmtDate(l.CreatedAt, true)} via ${esc(l.Source === 'QR' ? 'QR scan' : 'manual entry')}</dd>
+        <dt>Received</dt><dd>${fmtDate(l.CreatedAt, true)} via ${esc(l.Source === 'QR' ? 'QR scan' : l.Source === 'New Connections' ? 'New Connections sheet' : 'manual entry')}</dd>
+        ${nc ? `<dt>New Connections</dt><dd><span class="mono small">${esc(l.NCLeadID)}</span> · ${l.NCSync === 'Pending' ? '<span class="pill amber">Waiting to be added</span>' : '<span class="pill green">Linked</span>'}</dd>` : ''}
         ${l.UpdatedAt ? `<dt>Last updated</dt><dd>${fmtDate(l.UpdatedAt, true)} by ${esc(l.UpdatedBy)}</dd>` : ''}</dl>
-      <div class="section-t">Back-office update</div>
+      <div class="section-t">Back-office update</div>${ncNote}
       <div class="grid g2">
-        <label class="f req"><span>Status</span><select class="in" name="Status"${dis}>${d.lists.leadStatuses.map((s) => opt(s, l.Status)).join('')}</select></label>
-        <label class="f"><span>User ID <span class="muted" style="font-weight:400">(after installation)</span></span><input class="in mono" name="CustomerUserID" value="${esc(l.CustomerUserID)}" autocomplete="off" style="text-transform:uppercase"${dis}><span class="muted small" style="font-weight:400">Required for Connection Done. One User ID per connection; it is never paid twice.</span></label>
-        <label class="f"><span>Plan name</span><input class="in" name="PlanName" list="planList" value="${esc(l.PlanName)}"${dis}><datalist id="planList">${plans.map((p) => `<option value="${esc(p)}">`).join('')}</datalist></label>
+        <label class="f req"><span>Status</span><select class="in" name="Status"${disf('Status')}>${d.lists.leadStatuses.map((s) => opt(s, l.Status)).join('')}</select></label>
+        <label class="f"><span>User ID <span class="muted" style="font-weight:400">(after installation)</span></span><input class="in mono" name="CustomerUserID" value="${esc(l.CustomerUserID)}" autocomplete="off" style="text-transform:uppercase"${disf('CustomerUserID')}><span class="muted small" style="font-weight:400">Required for Connection Done. One User ID per connection; it is never paid twice.</span></label>
+        <label class="f"><span>Plan name</span><input class="in" name="PlanName" list="planList" value="${esc(l.PlanName)}"${disf('PlanName')}><datalist id="planList">${plans.map((p) => `<option value="${esc(p)}">`).join('')}</datalist></label>
         ${inp('PlanAmount', 'Plan amount (₹)', 'number', { attrs: 'min="0" step="1"' })}
-        ${inp('TotalPaid', 'Total paid (₹)', 'number', { attrs: 'min="0" step="1"' })}
-        <label class="f"><span>Payment mode</span><select class="in" name="PaymentMode"${dis}><option value="">—</option>${modes.concat(l.PaymentMode && !modes.includes(l.PaymentMode) ? [l.PaymentMode] : []).map((m) => opt(m, l.PaymentMode)).join('')}</select></label>
-        <label class="f"><span>Pending payment (₹)</span><input class="in" name="PendingPayment" type="number" min="0" step="1" value="${esc(l.PendingPayment)}"${dis}><span class="muted small" style="font-weight:400">Fills in as Amount − Paid; edit if needed.</span></label>
+        ${nc ? `<label class="f"><span>Total amount (₹) <span class="muted" style="font-weight:400">(plan + devices)</span></span><input class="in" value="${esc(l.TotalAmount)}" disabled></label>` : ''}
+        ${inp('TotalPaid', nc ? 'Total paid (₹) <span class="muted" style="font-weight:400">(Payment Received)</span>' : 'Total paid (₹)', 'number', { attrs: 'min="0" step="1"' })}
+        <label class="f"><span>Payment mode</span><select class="in" name="PaymentMode"${disf('PaymentMode')}><option value="">—</option>${modes.concat(l.PaymentMode && !modes.includes(l.PaymentMode) ? [l.PaymentMode] : []).map((m) => opt(m, l.PaymentMode)).join('')}</select></label>
+        <label class="f"><span>Pending payment (₹)</span><input class="in" name="PendingPayment" type="number" min="0" step="1" value="${esc(l.PendingPayment)}"${disf('PendingPayment')}>${nc ? '' : '<span class="muted small" style="font-weight:400">Fills in as Amount − Paid; edit if needed.</span>'}</label>
         ${inp('ConnectionDate', 'Connection date', 'date')}
         <label class="f span2"><span>Remarks</span><textarea class="in" name="Remarks"${dis}>${esc(l.Remarks)}</textarea></label>
       </div></form>`;
@@ -1276,6 +1284,35 @@
     });
   }
 
+  /* ============================================================ NEW CONNECTIONS LINK */
+  function ncCard() {
+    const nc = S.data.nc;
+    if (!nc || isEmp()) return '';
+    if (!nc.enabled) return '<div class="note" style="max-width:760px;margin-bottom:14px">The link with the New Connections sheet is off. Enter its sheet ID below to switch it on.</div>';
+    const um = nc.unmatched || [];
+    return `<div class="card" style="max-width:760px;margin-bottom:14px"><div class="card-b">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>🔗 New Connections sheet</b>
+        <div class="muted small">Last synced: ${nc.lastSync ? fmtDate(nc.lastSync, true) : 'not yet'} · syncs every 5 minutes and when the sheet is edited${nc.pending ? ` · <span style="color:var(--amber)">${nc.pending} lead(s) waiting to be added</span>` : ''}</div></div>
+        <button class="btn" id="ncSync">↻ Sync now</button></div>
+      ${nc.error ? `<div class="note warn mt">${esc(nc.error)}</div>` : ''}
+      ${um.length ? `<div class="note warn mt"><b>DSA names in New Connections that match no DSA here</b> (rows with Channel = DSA). Fix the name in the sheet, or add the DSA here with the same shop name:
+        <ul style="margin:6px 0 0 18px;padding:0">${um.map((x) => `<li>${esc(x.name)} – ${x.rows} row(s)</li>`).join('')}</ul></div>` : ''}
+    </div></div>`;
+  }
+  function wireNcCard() {
+    const b = $('#ncSync'); if (!b) return;
+    b.onclick = (e) => busy(e.currentTarget, async () => {
+      try {
+        const r = await api('syncNow', {});
+        S.data.nc = r.nc;
+        const x = r.result || {};
+        toast(x.skipped ? 'A sync is already running. Try again in a minute.' : `Synced: ${x.updated || 0} updated, ${x.imported || 0} imported${x.unmatched ? `, ${x.unmatched} unknown DSA name(s)` : ''}.`, 'ok');
+        await sync();
+        rerender();
+      } catch (ex) { toast(ex.message, 'err'); }
+    });
+  }
+
   /* ============================================================ SETTINGS */
   VIEWS.settings = function () {
     const s = S.data.settings;
@@ -1289,16 +1326,20 @@
       ['SLAB_MID_FROM', 'Lower slab starts at plan amount (₹)', 'Plans from this amount up to the higher slab get the lower-slab commission. Below this amount: no commission.'],
       ['INCENTIVE_TOTAL_MID', 'Lower slab: total commission (₹)', 'DSA share + employee share.'],
       ['DSA_RATE_MID', 'Lower slab: default DSA share for new DSAs (₹)', 'The employee gets the total minus this. Set a different split on any DSA under DSAs → Details. A changed total applies to DSAs created or edited afterwards.'],
+      ['NC_SHEET_ID', 'New Connections sheet ID', 'Leads are saved in this Google Sheet too, and Status / User ID / amounts are read back from it. Leave blank to switch the link off.'],
+      ['NC_TAB', 'New Connections tab name', ''],
+      ['NC_NEW_STATUS', 'Status for a new DSA lead in New Connections', ''],
       ['HELPLINE', 'Customer helpline', 'Printed on QR posters and shown on the form.'],
       ['LEAD_FORM_URL', 'Lead form URL (for QR codes)', 'Full link to lead.html on GitHub Pages, e.g. https://yourname.github.io/dsa/lead.html. Set this before printing posters.'],
       ['PLANS', 'Plan names', 'Comma-separated, e.g. 40 Mbps - 499, 100 Mbps - 799. Back office picks from these.'],
       ['PAYMENT_MODES', 'Payment modes', 'Comma-separated.'],
     ];
     setHead('Settings', 'Stored in the Settings tab of the Google Sheet', '');
-    $('#view').innerHTML = `<div class="card" style="max-width:760px"><div class="card-b"><form id="sF" class="grid">
+    $('#view').innerHTML = `${ncCard()}<div class="card" style="max-width:760px"><div class="card-b"><form id="sF" class="grid">
       ${F.map(([k, l, h]) => `<label class="f"><span>${esc(l)}</span><input class="in" name="${k}" value="${esc(s[k])}">${h ? `<span class="muted small" style="font-weight:400">${esc(h)}</span>` : ''}</label>`).join('')}
       <div class="note small">QR codes currently point to: <span class="mono">${esc(s.leadFormBase)}?r=…</span></div>
       <div><button class="btn primary" id="sSave" type="submit">Save settings</button></div></form></div></div>`;
+    wireNcCard();
     $('#sF').onsubmit = (e) => {
       e.preventDefault();
       busy($('#sSave'), async () => {

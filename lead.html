@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://script.google.com" crossorigin>
 <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-<link rel="stylesheet" href="app.css?v=2026.12.21">
+<link rel="stylesheet" href="app.css?v=2026.12.24">
 <style>
   body{background:#eef2f7}
   .wrap{max-width:520px;margin:0 auto;min-height:100vh;background:#fff;box-shadow:0 0 40px rgba(16,32,56,.08)}
@@ -40,7 +40,7 @@
   <div class="foot" id="foot"></div>
 </div>
 <div id="toasts"></div>
-<script src="config.js?v=2026.12.21"></script>
+<script src="config.js?v=2026.12.24"></script>
 <script>
 (function () {
   'use strict';
@@ -62,37 +62,56 @@
     $('#main').innerHTML = `<div class="done"><div class="tick" style="background:var(--red-soft);color:var(--red)">!</div><h2 style="margin:0 0 8px">Sorry</h2><p class="muted">${esc(msg)}</p></div>`;
   }
 
+  // Location list comes from the "Dropdowns" tab of the New Connections sheet; free text until it arrives.
+  function locField() {
+    const list = info.locations || [];
+    if (!list.length) return '<input class="in" name="Location" placeholder="Your area, e.g. Ghatkopar">';
+    return `<select class="in" name="Location"><option value="">Select your location…</option>${list.map((x) => `<option>${esc(x)}</option>`).join('')}<option value="__other">Other</option></select>`;
+  }
+  function wireLoc() {
+    const sel = document.querySelector('select[name=Location]');
+    if (sel) sel.onchange = () => $('#locOtherBox').classList.toggle('hidden', sel.value !== '__other');
+  }
+  function fillLocations() {
+    const box = $('#locBox'); if (!box || !(info.locations || []).length) return;
+    const typed = (box.querySelector('[name=Location]') || {}).value || '';
+    box.innerHTML = locField();
+    const sel = box.querySelector('select');
+    if (typed) {
+      const hit = info.locations.find((x) => x.toLowerCase() === typed.toLowerCase());
+      if (hit) sel.value = hit; else { sel.value = '__other'; $('#f').LocationOther.value = typed; $('#locOtherBox').classList.remove('hidden'); }
+    }
+    wireLoc();
+  }
+
   function form() {
     $('#main').innerHTML = `<form id="f" class="grid" novalidate>
-      <label class="f req"><span>Full name</span><input class="in" name="CustomerName" autocomplete="name" required></label>
-      <label class="f req"><span>Mobile number</span><input class="in" name="Mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="10" placeholder="10-digit mobile" required></label>
-      <label class="f"><span>Alternate mobile (optional)</span><input class="in" name="AltMobile" type="tel" inputmode="numeric" maxlength="10"></label>
+      <label class="f req"><span>Name</span><input class="in" name="CustomerName" autocomplete="name" required></label>
+      <label class="f req"><span>Mobile</span><input class="in" name="Mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="10" placeholder="10-digit mobile" required></label>
       <label class="f"><span>Email (optional)</span><input class="in" name="Email" type="email" autocomplete="email"></label>
-      <div class="f"><span style="font-size:12px;font-weight:600;color:var(--muted)">Connection for</span>
-        <div class="seg"><label><input type="radio" name="ConnectionType" value="Home" checked><span>🏠 Home</span></label><label><input type="radio" name="ConnectionType" value="Business"><span>🏢 Business</span></label></div></div>
-      <label class="f req"><span>Full address (house no., street, landmark)</span><textarea class="in" name="Address" autocomplete="street-address" required></textarea></label>
-      <div class="grid g2" style="grid-template-columns:1fr 1fr">
-        <label class="f"><span>Area / locality</span><input class="in" name="Area"></label>
-        <label class="f req"><span>Pincode</span><input class="in" name="Pincode" inputmode="numeric" autocomplete="postal-code" maxlength="6" required></label></div>
-      <label class="f"><span>City</span><input class="in" name="City" autocomplete="address-level2"></label>
-      <label class="f"><span>Best time to call</span><select class="in" name="PreferredTime"><option value="">Any time</option><option>Morning (9–12)</option><option>Afternoon (12–4)</option><option>Evening (4–8)</option></select></label>
-      <label class="f"><span>Anything else? (optional)</span><textarea class="in" name="CustomerNote" maxlength="500" placeholder="e.g. need Wi-Fi in 2 floors"></textarea></label>
+      <label class="f req"><span>Address (flat, building, street, landmark)</span><textarea class="in" name="Address" autocomplete="street-address" required></textarea></label>
+      <label class="f req"><span>Location</span><div id="locBox">${locField()}</div></label>
+      <label class="f hidden" id="locOtherBox"><span>Your area</span><input class="in" name="LocationOther" placeholder="e.g. Powai"></label>
+      <label class="f"><span>Remarks (optional)</span><textarea class="in" name="Remarks" maxlength="500" placeholder="e.g. best time to call, need Wi-Fi on 2 floors"></textarea></label>
       <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
-      <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--muted)"><input type="checkbox" name="consent" style="margin-top:3px;width:18px;height:18px"> I agree to be contacted by <span class="co">${esc(info.company)}</span> by call, SMS or WhatsApp about my connection.</label>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--muted)"><input type="checkbox" name="consent" style="margin-top:3px;width:18px;height:18px;flex:none"><span>I agree to be contacted by <span class="co">${esc(info.company)}</span> by call, SMS or WhatsApp about my connection.</span></label>
       <div id="err" class="err hidden" role="alert"></div>
       <button class="btn primary block" type="submit" style="padding:14px;font-size:16px">Submit request</button>
     </form>`;
     const f = $('#f');
+    wireLoc();
     f.onsubmit = async (e) => {
       e.preventDefault();
       const v = {}; new FormData(f).forEach((val, k) => { v[k] = String(val).trim(); });
       const err = (m) => { const el = $('#err'); el.textContent = m; el.classList.remove('hidden'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
       v.Mobile = v.Mobile.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+      if (v.Location === '__other') v.Location = v.LocationOther || '';
+      delete v.LocationOther;
       if (v.CustomerName.length < 2) return err('Please enter your name.');
       if (!/^[6-9]\d{9}$/.test(v.Mobile)) return err('Please enter a valid 10-digit mobile number.');
-      if (v.AltMobile && !/^[6-9]\d{9}$/.test(v.AltMobile.replace(/\D/g, ''))) return err('Alternate mobile number is not valid.');
+      if (v.Email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.Email)) return err('Email address is not valid.');
       if (!v.Address) return err('Please enter your address.');
-      if (!/^\d{6}$/.test(v.Pincode)) return err('Please enter your 6-digit pincode.');
+      if (!v.Location) return err('Please choose your location.');
       if (!f.consent.checked) return err('Please tick the box to agree to be contacted.');
       delete v.consent;
       v.ref = ref;
@@ -125,6 +144,7 @@
       document.querySelectorAll('.co').forEach((el) => { el.textContent = info.company; });
       $('#shop').textContent = info.shopName;
       $('#partner').classList.remove('hidden');
+      fillLocations();
       $('#foot').innerHTML = info.helpline ? `Helpline: <a href="tel:${esc(info.helpline)}">${esc(info.helpline)}</a>` : '';
       if (!info.active) fail('This QR code is no longer active.' + (info.helpline ? ' Please call ' + info.helpline + '.' : ''));
     }).catch((e) => fail(e.message));
