@@ -45,7 +45,7 @@
 
   /* ------------------------------------------------------------------ utils */
   const $ = (s, r = document) => r.querySelector(s);
-  const APP_VERSION = '2026.12.24';
+  const APP_VERSION = '2026.12.24b';
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
@@ -221,7 +221,7 @@
   function statusPill(s) {
     const c = { 'New': 'blue', 'Contacted': 'violet', 'Follow-up': 'violet', 'Feasibility Check': 'amber', 'Installation Scheduled': 'amber',
       'Connection Done': 'green', 'Not Interested': 'red', 'Not Feasible': 'red', 'Cancelled': 'red', 'Duplicate Request': 'red' }[s] || '';
-    return `<span class="pill ${c}">${esc(s || '—')}</span>`;
+    return s ? `<span class="pill ${c}">${esc(s)}</span>` : '<span class="pill amber">No status yet</span>';
   }
   function dsaPill(s) {
     const c = { Identified: 'blue', Onboarding: 'amber', Active: 'green', Inactive: 'red' }[s] || '';
@@ -434,7 +434,7 @@
     const d = S.data;
     const nav = NAV.filter((n) => !n.roles || n.roles.includes(role()));
     if (!nav.some((n) => n.id === S.view)) S.view = 'overview';
-    const counts = { leads: d.leads.filter((l) => l.Status === 'New').length, incentives: d.eligible.length };
+    const counts = { leads: d.leads.filter((l) => !l.Status).length, incentives: d.eligible.length };
     const company = d.settings.COMPANY_NAME || CFG.COMPANY_NAME || '';
     app.innerHTML = `<div class="shell">
       <aside class="side" id="side">
@@ -516,10 +516,10 @@
           <div style="width:40%;max-width:18px;height:${(w.done / maxW) * 100}%;background:var(--green);border-radius:3px 3px 0 0;min-height:${w.done ? 2 : 0}px"></div>
         </div><div class="lab">${w.start.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</div></div>`).join('')}</div></div></div>`;
 
-    const byStatus = d.lists.leadStatuses.map((s) => [s, d.leads.filter((l) => l.Status === s).length]);
+    const byStatus = [['', d.leads.filter((l) => !l.Status).length]].concat(d.lists.leadStatuses.map((s) => [s, d.leads.filter((l) => l.Status === s).length]));
     const maxS = Math.max(1, ...byStatus.map((x) => x[1]));
     const statusCard = `<div class="card"><div class="card-h"><h3>Leads by status</h3></div><div class="card-b"><div class="bars">
-      ${byStatus.map(([s, n]) => `<a class="bar-row" href="#leads" data-status="${esc(s)}" style="text-decoration:none;color:inherit"><span>${esc(s)}</span><div class="bar-track"><div class="bar-fill" style="width:${(n / maxS) * 100}%;background:${s === 'Connection Done' ? 'var(--green)' : d.lists.closedLost.includes(s) ? '#e8a39c' : 'var(--blue)'}"></div></div><span class="num" style="text-align:right">${n}</span></a>`).join('')}
+      ${byStatus.map(([s, n]) => `<a class="bar-row" href="#leads" data-status="${esc(s || '__none')}" style="text-decoration:none;color:inherit"><span>${s ? esc(s) : '<i>No status yet</i>'}</span><div class="bar-track"><div class="bar-fill" style="width:${(n / maxS) * 100}%;background:${s === 'Connection Done' ? 'var(--green)' : d.lists.closedLost.includes(s) ? '#e8a39c' : 'var(--blue)'}"></div></div><span class="num" style="text-align:right">${n}</span></a>`).join('')}
     </div></div></div>`;
 
     // employee performance
@@ -556,7 +556,7 @@
     const f = S.f.leads; const d = S.data;
     const q = f.q.toLowerCase();
     return d.leads.filter((l) => {
-      if (f.status && l.Status !== f.status) return false;
+      if (f.status && (f.status === '__none' ? !!l.Status : l.Status !== f.status)) return false;
       if (f.dsa && l.DSACode !== f.dsa) return false;
       if (f.emp && l.EmployeeID !== f.emp) return false;
       if (f.from && String(l.CreatedAt).slice(0, 10) < f.from) return false;
@@ -576,7 +576,7 @@
     const dsaOpts = d.dsas.slice().sort((a, b) => a.ShopName.localeCompare(b.ShopName));
     $('#view').innerHTML = `<div class="toolbar">
         <input class="in search" id="fq" placeholder="Search name, mobile, User ID, lead ID, area, DSA…" value="${esc(f.q)}">
-        <select class="in" id="fstatus"><option value="">All statuses</option>${d.lists.leadStatuses.map((s) => opt(s, f.status)).join('')}</select>
+        <select class="in" id="fstatus"><option value="">All statuses</option>${opt('__none', f.status, 'No status yet')}${d.lists.leadStatuses.map((s) => opt(s, f.status)).join('')}</select>
         <select class="in" id="fdsa"><option value="">All DSAs</option>${dsaOpts.map((x) => opt(x.DSACode, f.dsa, `${x.ShopName} (${x.DSACode})`)).join('')}</select>
         ${isEmp() ? '' : `<select class="in" id="femp"><option value="">All employees</option>${d.employees.map((e) => opt(e.UserID, f.emp, e.Name)).join('')}</select>`}
         <select class="in" id="finc"><option value="">Any incentive state</option>${opt('due', f.inc, 'Due next Monday')}${opt('sent', f.inc, 'Incentive sent')}${opt('pending', f.inc, 'Connected – payment pending')}${opt('repeat', f.inc, 'Repeat requests (same mobile)')}</select>
@@ -705,7 +705,7 @@
         ${l.UpdatedAt ? `<dt>Last updated</dt><dd>${fmtDate(l.UpdatedAt, true)} by ${esc(l.UpdatedBy)}</dd>` : ''}</dl>
       <div class="section-t">Back-office update</div>${ncNote}
       <div class="grid g2">
-        <label class="f req"><span>Status</span><select class="in" name="Status"${disf('Status')}>${d.lists.leadStatuses.map((s) => opt(s, l.Status)).join('')}</select></label>
+        <label class="f"><span>Status</span><select class="in" name="Status"${disf('Status')}>${opt('', l.Status, '— Select status —')}${d.lists.leadStatuses.map((s) => opt(s, l.Status)).join('')}</select></label>
         <label class="f"><span>User ID <span class="muted" style="font-weight:400">(after installation)</span></span><input class="in mono" name="CustomerUserID" value="${esc(l.CustomerUserID)}" autocomplete="off" style="text-transform:uppercase"${disf('CustomerUserID')}><span class="muted small" style="font-weight:400">Required for Connection Done. One User ID per connection; it is never paid twice.</span></label>
         <label class="f"><span>Plan name</span><input class="in" name="PlanName" list="planList" value="${esc(l.PlanName)}"${disf('PlanName')}><datalist id="planList">${plans.map((p) => `<option value="${esc(p)}">`).join('')}</datalist></label>
         ${inp('PlanAmount', 'Plan amount (₹)', 'number', { attrs: 'min="0" step="1"' })}
@@ -1328,7 +1328,6 @@
       ['DSA_RATE_MID', 'Lower slab: default DSA share for new DSAs (₹)', 'The employee gets the total minus this. Set a different split on any DSA under DSAs → Details. A changed total applies to DSAs created or edited afterwards.'],
       ['NC_SHEET_ID', 'New Connections sheet ID', 'Leads are saved in this Google Sheet too, and Status / User ID / amounts are read back from it. Leave blank to switch the link off.'],
       ['NC_TAB', 'New Connections tab name', ''],
-      ['NC_NEW_STATUS', 'Status for a new DSA lead in New Connections', ''],
       ['HELPLINE', 'Customer helpline', 'Printed on QR posters and shown on the form.'],
       ['LEAD_FORM_URL', 'Lead form URL (for QR codes)', 'Full link to lead.html on GitHub Pages, e.g. https://yourname.github.io/dsa/lead.html. Set this before printing posters.'],
       ['PLANS', 'Plan names', 'Comma-separated, e.g. 40 Mbps - 499, 100 Mbps - 799. Back office picks from these.'],
