@@ -45,7 +45,7 @@
 
   /* ------------------------------------------------------------------ utils */
   const $ = (s, r = document) => r.querySelector(s);
-  const APP_VERSION = '2026.12.24b';
+  const APP_VERSION = '2026.12.24c';
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
@@ -219,8 +219,8 @@
 
   /* --------------------------------------------------------------- pills */
   function statusPill(s) {
-    const c = { 'New': 'blue', 'Contacted': 'violet', 'Follow-up': 'violet', 'Feasibility Check': 'amber', 'Installation Scheduled': 'amber',
-      'Connection Done': 'green', 'Not Interested': 'red', 'Not Feasible': 'red', 'Cancelled': 'red', 'Duplicate Request': 'red' }[s] || '';
+    const c = { 'Pending by Customer': 'amber', 'Work In Progress': 'blue', 'Wiring Done': 'violet', 'Connection Done': 'green',
+      'Permission Issue': 'red', 'Operator Issue': 'red', 'Cancelled by Customer': 'red' }[s] || '';
     return s ? `<span class="pill ${c}">${esc(s)}</span>` : '<span class="pill amber">No status yet</span>';
   }
   function dsaPill(s) {
@@ -297,7 +297,7 @@
       else {
         const sig = sigOf(d);
         const first = !S.data;
-        if (sig !== S.sig) { S.sig = sig; S.data = d; derive(); if (first) render(); else rerenderSafe(); }
+        if (sig !== S.sig) { S.sig = sig; S.data = d; derive(); if (first) render(); else { rerenderSafe(); refreshOpenLead(); } }
         else S.data.serverTime = d.serverTime;
         DB.set(bootKey(), d);
       }
@@ -306,6 +306,26 @@
       setSync('err', e.message);
       if (!S.data && S.token && !S.mustChange) $('#app').innerHTML = `<div class="loading">${esc(e.message)} &nbsp;<button class="btn" id="retry">Retry</button></div>`, $('#retry').onclick = () => { S.booting = false; render(); };
     } finally { S.syncing = false; }
+  }
+
+  /** An open lead panel shows the latest data: reloaded if untouched, otherwise a notice to reload. */
+  function refreshOpenLead() {
+    const o = S.openLead;
+    if (!o || !o.ov.el.isConnected) return;
+    const l = S.data.leads.find((x) => x.LeadID === o.id);
+    if (!l || JSON.stringify(l) === o.key) return;
+    if (!o.dirty) {
+      const b = $('.dlg-b', o.ov.el); const top = b ? b.scrollTop : 0;
+      o.ov.close(); openLead(o.id);
+      const nb = S.openLead && $('.dlg-b', S.openLead.ov.el); if (nb) nb.scrollTop = top;
+      return;
+    }
+    if ($('.upd-note', o.ov.el)) return;
+    const n = document.createElement('div');
+    n.className = 'note warn upd-note'; n.style.marginBottom = '10px';
+    n.innerHTML = 'This lead was just updated (for example from the New Connections sheet). <button class="btn sm" type="button">Reload</button>';
+    $('button', n).onclick = () => { o.ov.close(); openLead(o.id); };
+    const b = $('.dlg-b', o.ov.el); if (b) b.prepend(n);
   }
 
   function setSync(state, msg) {
@@ -350,6 +370,14 @@
   /** Re-draw the page, but never while the user is typing in it. */
   function rerenderSafe() {
     const a = document.activeElement; const v = $('#view');
+    if (v && a && v.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName) && !a.closest('form') && a.id) {
+      const id = a.id; let s0 = null, s1 = null;
+      try { s0 = a.selectionStart; s1 = a.selectionEnd; } catch (e) { /* select box */ }
+      rerender();
+      const b = document.getElementById(id);
+      if (b) { b.focus(); try { if (s0 != null) b.setSelectionRange(s0, s1); } catch (e) { /* ignore */ } }
+      return;
+    }
     if (v && a && v.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) {
       if (!S.deferred) { S.deferred = true; a.addEventListener('blur', () => { S.deferred = false; setTimeout(rerender, 0); }, { once: true }); }
       return;
@@ -440,12 +468,17 @@
       <aside class="side" id="side">
         <div class="brand"><div class="brandmark">${esc(company.slice(0, 2).toUpperCase())}</div><div>${esc(company)}<div class="small" style="color:#9fb3cc;font-weight:500">DSA Management</div></div></div>
         <nav>${nav.map((n) => `<a href="#${n.id}" class="${S.view === n.id ? 'on' : ''}"><span style="width:18px;text-align:center">${n.icon}</span>${esc(n.id === 'dsas' && isEmp() ? 'My DSAs' : n.label)}${counts[n.id] ? `<span class="count">${counts[n.id]}</span>` : ''}</a>`).join('')}</nav>
-        <div class="me"><div id="syncState" class="sync"></div><div class="small" style="color:#9fb0c6;margin:2px 0 6px">App version ${APP_VERSION}</div><b>${esc(d.me.Name)}</b>${esc(d.me.Role === 'BackOffice' ? 'Back office' : d.me.Role)} · ${esc(d.me.UserID)}
+        <div class="me"><div style="display:flex;align-items:center;gap:6px"><div id="syncState" class="sync" style="flex:1"></div><button class="btn ghost sm" id="syncBtn" title="Check for updates now (also reads the New Connections sheet)" style="color:#cfe0f5;padding:2px 8px;margin-bottom:8px">↻</button></div><div class="small" style="color:#9fb0c6;margin:2px 0 6px">App version ${APP_VERSION}</div><b>${esc(d.me.Name)}</b>${esc(d.me.Role === 'BackOffice' ? 'Back office' : d.me.Role)} · ${esc(d.me.UserID)}
           <div style="display:flex;gap:6px"><button class="btn sm" id="chpw">Password</button><button class="btn sm" id="logout">Log out</button></div></div>
       </aside>
       <main class="main"><div class="topbar"><button class="btn sm menu-btn" id="menuBtn" aria-label="Menu">☰</button><div><h2 id="vTitle"></h2><div class="sub" id="vSub"></div></div><div class="actions" id="vActions"></div></div>
       <div class="content" id="view"></div></main></div>`;
     $('#logout').onclick = () => logout();
+    $('#syncBtn').onclick = async () => {
+      const b = $('#syncBtn'); b.disabled = true; setSync('syncing');
+      try { if (!isEmp() && S.data.nc && S.data.nc.enabled) await api('syncNow'); } catch (e) { toast(e.message, 'err'); }
+      await sync(); b.disabled = false;
+    };
     $('#chpw').onclick = () => renderChangePw(null, false);
     $('#menuBtn').onclick = (e) => { e.stopPropagation(); $('#side').classList.toggle('open'); };
     $('.main').addEventListener('click', () => $('#side').classList.remove('open'));
@@ -673,7 +706,7 @@
     const NC_FIELDS = ['CustomerName', 'Mobile', 'Email', 'Address', 'Area', 'Status', 'CustomerUserID', 'PlanName', 'PlanAmount', 'TotalPaid', 'PaymentMode', 'PendingPayment', 'ConnectionDate'];
     const disf = (name) => (nc && NC_FIELDS.includes(name) ? ' disabled' : dis);
     const inp = (name, label, type, extra) => `<label class="f${extra && extra.req ? ' req' : ''}"><span>${label}</span><input class="in" name="${name}" type="${type || 'text'}" value="${esc(l[name])}"${disf(name)}${extra && extra.attrs ? ' ' + extra.attrs : ''}></label>`;
-    const ncNote = nc ? `<div class="note mt" style="margin-bottom:6px">🔗 <b>Linked to the New Connections sheet.</b> Status, User ID, plan, amounts, payment and customer details come from there and update here automatically (within about 5 minutes). Change them in the sheet. You can still edit remarks and the other fields here.</div>` : '';
+    const ncNote = nc ? `<div class="note mt" style="margin-bottom:6px">🔗 <b>Linked to the New Connections sheet.</b> Status, User ID, plan, amounts, payment and customer details come from there and update here automatically (usually within a minute). Change them in the sheet. You can still edit remarks and the other fields here.</div>` : '';
     const incNote = l.IncentiveStatus === 'Sent'
       ? `<div class="note ok">Incentive sent in <b>${esc(l.IncentiveBatchID)}</b> on ${fmtDate(l.IncentiveSentAt, true)} · DSA ${inr(l.DSAIncentive)} · Employee ${inr(l.EmpIncentive)}.${isAdmin() ? ' You are an Admin, so you can still edit this lead, but it will not be emailed again.' : ' This lead is locked.'}</div>`
       : d.eligibleIds.has(l.LeadID) ? `<div class="note warn">Eligible. This lead goes in the incentive email on <b>${nextMonday10().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short' })}, 10 AM</b> (DSA ${inr(leadRates(l).dsa)} + Employee ${inr(leadRates(l).emp)}).</div>`
@@ -682,7 +715,7 @@
     const siblings = (d.byMobile[l.Mobile] || []).filter((x) => x.LeadID !== l.LeadID);
     const sibNote = siblings.length ? `<div class="note warn mt"><b>This mobile has ${siblings.length} other request(s):</b>
       <ul style="margin:6px 0 6px 18px;padding:0">${siblings.map((x) => `<li><a href="#" data-sib="${esc(x.LeadID)}">${esc(x.LeadID)}</a> · ${fmtDate(x.CreatedAt)} · ${esc(x.Status)}${x.CustomerUserID ? ' · User ID <b>' + esc(x.CustomerUserID) + '</b>' : ''} · ${esc(x.Address).slice(0, 40)}</li>`).join('')}</ul>
-      Call the customer. If this is an <b>additional connection</b>, process it normally; it gets its own User ID and earns its own incentive. If it is the <b>same request again</b>, set Status to <b>Duplicate Request</b>.</div>` : '';
+      Call the customer. If this is an <b>additional connection</b>, process it normally; it gets its own User ID and earns its own incentive. If it is the <b>same request again</b>, close it with Status <b>Cancelled by Customer</b>.</div>` : '';
 
     const body = `<form id="leadF">
       ${incNote}${sibNote}
@@ -719,6 +752,11 @@
     const ov = openOverlay(`<div class="drawer"><div class="dlg-h"><div><h3>${esc(l.CustomerName)}</h3><div class="muted small mono">${esc(l.LeadID)}</div></div><div style="margin-left:8px">${statusPill(l.Status)}</div><button class="btn ghost sm x" data-close>✕</button></div>
       <div class="dlg-b">${body}</div>${canEdit && !locked ? '<div class="dlg-f"><button class="btn" data-close>Cancel</button><button class="btn primary" id="saveLead">Save lead</button></div>' : ''}</div>`);
     const f = $('#leadF', ov.el);
+    const track = { id: l.LeadID, ov, key: JSON.stringify(l), dirty: false };
+    S.openLead = track;
+    f.addEventListener('input', () => { track.dirty = true; });
+    f.addEventListener('change', () => { track.dirty = true; });
+    ov.onClose = () => { if (S.openLead === track) S.openLead = null; };
     const amt = $('[name=PlanAmount]', f), paid = $('[name=TotalPaid]', f), pend = $('[name=PendingPayment]', f);
     let pendTouched = !isBlank(l.PendingPayment);
     if (pend) pend.addEventListener('input', () => { pendTouched = true; });
